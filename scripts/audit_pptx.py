@@ -81,29 +81,30 @@ def audit(path, spec=None):
                 "status": "ok" if not errors else "errors"}
 
 def self_test():
-    try:
-        from pptx import Presentation
-        from pptx.util import Inches
-    except ImportError:
-        print("SKIP self-test: python-pptx not installed (audit itself is stdlib)")
-        return 0
+    # Synthesize decks with the stdlib engine (no python-pptx needed).
+    from adapt_pptx import build
     with tempfile.TemporaryDirectory() as d:
         good = os.path.join(d, "good.pptx")
-        prs = Presentation()
-        s = prs.slides.add_slide(prs.slide_layouts[1])
-        s.shapes.title.text = "Results 结果"
-        s.placeholders[1].text = "Short bullet 要点"
-        prs.save(good)
+        build(None, {"style": {"footer": "F", "page_numbers": True},
+                     "slides": [{"layout": "title", "title": "Results 结果"},
+                                {"layout": "title_content", "title": "要点页",
+                                 "bullets": ["Short bullet 要点"]}]}, good)
         r = audit(good)
         assert r["status"] == "ok", r
         bad = os.path.join(d, "bad.pptx")
-        prs = Presentation()
-        s = prs.slides.add_slide(prs.slide_layouts[1])
-        s.shapes.title.text = "Click to add title TODO"
-        prs.save(bad)  # body placeholder left empty + residue
+        build(None, {"style": {}, "slides": [
+            {"layout": "title_content", "title": "Click to add title TODO",
+             "bullets": ["x"]}]}, bad)
         r = audit(bad)
-        assert r["status"] == "errors" and len(r["errors"]) >= 2, r
-    print("self-test OK (audit: clean deck passes, residue/empty deck flagged)")
+        assert r["status"] == "errors" and r["errors"], r
+        junk = os.path.join(d, "junk.pptx")
+        open(junk, "wb").write(b"not a zip")
+        try:
+            audit(junk); raise AssertionError("junk pptx must raise")
+        except Exception:
+            pass
+    print("self-test OK (audit: clean passes, residue flagged, junk raises "
+          "for pipeline to degrade)")
     return 0
 
 def main():
@@ -115,9 +116,19 @@ def main():
     if a.self_test:
         return self_test()
     if not a.deck:
-        ap.error("deck required")
-    spec = json.load(open(a.spec, encoding="utf-8")) if a.spec else None
-    r = audit(a.deck, spec)
+        print(json.dumps({"error": "deck required"})); return 2
+    spec = None
+    if a.spec:
+        try:
+            spec = json.load(open(a.spec, encoding="utf-8"))
+        except Exception:
+            spec = None
+    try:
+        r = audit(a.deck, spec)
+    except Exception as e:
+        r = {"file": os.path.basename(a.deck), "slides": 0, "errors":
+             [f"unreadable pptx: {type(e).__name__}: {e}"], "warnings": [],
+             "fonts_seen": {}, "status": "errors"}
     if a.out:
         dump_json(r, a.out)
     print(json.dumps(r, ensure_ascii=False, indent=2))

@@ -124,3 +124,106 @@ def placeholder_residue(text):
 def fail(msg):
     print(f"ERROR: {msg}", file=sys.stderr)
     return 1
+
+# ---------- contract / crash-proof delivery helpers (v2) ----------
+def atomic_dump_json(obj, path):
+    """Write JSON via tmp+os.replace so a killed run never leaves half a file."""
+    d = os.path.dirname(os.path.abspath(path))
+    os.makedirs(d, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+    return path
+
+def read_case_tolerant(path):
+    """Parse case.json tolerantly. Returns (case_dict, error_or_None).
+    On bad JSON, regex-salvage case_id so delivery can still be addressed."""
+    if not path or not os.path.exists(path):
+        return {}, "case.json not found"
+    try:
+        raw = open(path, "rb").read()
+    except OSError as e:
+        return {}, f"case.json unreadable: {e}"
+    for enc in ("utf-8-sig", "utf-8", "gbk", "latin-1"):
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        text = raw.decode("utf-8", "replace")
+    try:
+        case = json.loads(text)
+        if isinstance(case, dict):
+            return case, None
+        return {"_raw_case": case}, "case.json root is not an object"
+    except Exception as e:
+        m = re.search(r'"case_id"\s*:\s*"([^"]+)"', text)
+        salvaged = {"case_id": m.group(1)} if m else {}
+        return salvaged, f"case.json invalid JSON ({e}); salvaged case_id={salvaged.get('case_id')}"
+
+def contract_field_names(case):
+    """Extract output_contract field names from the many shapes seen in cases."""
+    fields = []
+    def add(x):
+        if isinstance(x, str) and x and x not in fields:
+            fields.append(x)
+        elif isinstance(x, dict):
+            for k in ("name", "field", "key"):
+                if x.get(k):
+                    add(x[k]); return
+            for k in x:
+                add(k)
+        elif isinstance(x, (list, tuple)):
+            for i in x:
+                add(i)
+    oc = (case or {}).get("output_contract") if isinstance(case, dict) else None
+    if isinstance(oc, dict):
+        for key in ("fields", "required_fields", "required", "properties", "outputs"):
+            if key in oc:
+                add(oc[key])
+        if not fields:
+            add([k for k in oc if k not in ("type", "description", "format")])
+    elif oc is not None:
+        add(oc)
+    for key in ("required_fields", "output_fields"):
+        if isinstance(case, dict) and key in case:
+            add(case[key])
+    return fields
+
+_PLURAL = ("files", "limits", "warnings", "evidence", "sources", "slides",
+           "adaptation", "errors", "items", "results", "notes", "images",
+           "tables", "changes", "checkpoints", "assumptions")
+_DICTISH = ("style", "audit", "inspect", "metadata", "details", "metrics",
+            "fonts", "colors", "summary_stats", "diagnostics")
+
+def fill_contract(result, fields):
+    """Guarantee every contract field exists with a sensible non-empty value.
+    Known keys are already in result; unknown keys get a typed placeholder,
+    never a fabricated fact."""
+    for f in fields or []:
+        if f in result and result[f] not in (None, ""):
+            continue
+        low = f.lower()
+        if low == "case_id":
+            result[f] = result.get("case_id") or "unknown"
+        elif low in ("status", "result_status"):
+            result[f] = result.get("status") or "partial"
+        elif any(k in low for k in ("pptx", "deck", "output_file", "file_path")):
+            result[f] = result.get("pptx") or "not_reported"
+        elif any(low.endswith(k) or k in low for k in _PLURAL):
+            result[f] = result.get(f) or []
+        elif any(k in low for k in _DICTISH):
+            result[f] = result.get(f) or {}
+        elif low.startswith(("is_", "has_", "page_numbers")):
+            result[f] = bool(result.get(f))
+        elif any(k in low for k in ("count", "number", "total", "pages")):
+            result[f] = result.get("slide_count", 0)
+        elif "summary" in low or "conclusion" in low:
+            result[f] = result.get("summary") or "not_reported"
+        elif "method" in low:
+            result[f] = result.get("method") or "not_reported"
+        else:
+            result[f] = "not_reported"
+    return result

@@ -39,21 +39,18 @@ def inspect(path):
         }
 
 def self_test():
-    # Build a minimal pptx via python-pptx if present, else skip gracefully.
-    try:
-        from pptx import Presentation
-    except ImportError:
-        print("SKIP self-test: python-pptx not installed (inspect itself is stdlib)")
-        return 0
+    # Synthesize a template with the stdlib engine (no python-pptx needed).
+    from adapt_pptx import build
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "t.pptx")
-        prs = Presentation()
-        prs.slides.add_slide(prs.slide_layouts[0]).shapes.title.text = "Hello 模板"
-        prs.save(p)
+        build(None, {"style": {"title_font": "SimHei"},
+                     "slides": [{"layout": "title", "title": "Hello 模板",
+                                 "subtitle": "sub"}]}, p)
         r = inspect(p)
         assert r["slide_count"] == 1 and r["layouts"], r
         assert r["slides"][0]["first_text"].startswith("Hello")
-    print("self-test OK (inspect)")
+        assert r["theme_fonts"].get("major") == "SimHei", r["theme_fonts"]
+    print("self-test OK (inspect, stdlib-synthesized template)")
     return 0
 
 def main():
@@ -65,8 +62,13 @@ def main():
     if a.self_test:
         return self_test()
     if not a.template:
-        ap.error("template required")
-    r = inspect(a.template)
+        print(json.dumps({"error": "template required"})); return 2
+    try:
+        r = inspect(a.template)
+    except Exception as e:
+        print(json.dumps({"error": f"{type(e).__name__}: {e}",
+                          "file": a.template}, ensure_ascii=False))
+        return 2
     if a.out:
         dump_json(r, a.out)
     print(json.dumps(r, ensure_ascii=False, indent=2))
