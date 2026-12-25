@@ -1,0 +1,18 @@
+{
+  "style": {
+    "title_font": "Microsoft YaHei", "body_font": "Microsoft YaHei",
+    "title_color": "1F3864", "body_color": "262626", "accent_color": "2E75B6",
+    "title_size": 28, "body_size": 18, "min_size": 10,
+    "footer": "北京化工大学 · 学术汇报", "page_numbers": true
+  },
+  "slides": [
+    {"layout": "title", "title": "研究标题（合成示例）", "subtitle": "作者 · 单位 · 日期"},
+    {"layout": "title_content", "title": "研究背景",
+     "bullets": ["背景要点一", "  - 子要点", "Background point two"],
+     "notes": "讲稿备注示例"},
+    {"layout": "title_only", "title": "实验结果",
+     "table": {"headers": ["指标", "对照组", "实验组"],
+               "rows": [["产率 %", "71.2", "84.6"], ["能耗 kWh", "3.1", "2.7"]]},
+     "caption": "表 1 合成示例数据，非真实结果"}
+  ]
+}

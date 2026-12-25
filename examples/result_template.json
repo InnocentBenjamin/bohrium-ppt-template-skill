@@ -1,0 +1,13 @@
+{
+  "case_id": "<copy from case.json>",
+  "status": "ok | partial | failed (from validate_output.py)",
+  "pptx": "deck.pptx",
+  "summary": "<one-paragraph: template applied, slide count, style system>",
+  "style_applied": {"title_font": "", "body_font": "", "colors": {},
+                    "footer": "", "page_numbers": true, "slide_size_in": []},
+  "adaptation": [{"slide": 1, "layout": "title", "events": []}],
+  "audit": {"errors": [], "warnings": [], "fonts_seen": {}},
+  "evidence": ["inspect.json", "deck.pptx.adapt.json", "audit.json"],
+  "limits": [],
+  "uncertainty": "<unknown contract fields / missing material, or none>"
+}
