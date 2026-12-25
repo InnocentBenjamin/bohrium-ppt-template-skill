@@ -1,13 +1,14 @@
-# Academic PPT Template & Format Adaptation Skill
-套用给定模板/母版生成或改造可编辑 .pptx：版式/占位符/字体/配色/页眉页脚/页码统一，
-长标题/表格/图片不溢出，程序自查占位符残留、溢出、字体一致性与可编辑性。
+# Academic PPT Template & Format Adaptation Skill (v2)
+套用给定模板/母版生成或改造可编辑 .pptx：一条命令完成
+发现输入→inspect 主题→抽内容→stdlib OOXML 引擎在模板母版上建 deck→
+audit 自动修复→契约完整 result.json。python-pptx 不是依赖。
 玻尔挑战赛北化分站第二期「学术 PPT 模板与格式适配」。
 ## Quick start
 ```bash
-python3 scripts/inspect_template.py template.pptx --out inspect.json
-python3 scripts/adapt_pptx.py build --template template.pptx --spec examples/spec_example.json --out deck.pptx
-python3 scripts/audit_pptx.py deck.pptx --spec examples/spec_example.json
-python3 scripts/validate_output.py --output-dir .
+python3 scripts/adapt_pptx.py run --input /input --output /app/output
+python3 /app/output/validate_output.py --input /input --output /app/output
+python3 scripts/adapt_pptx.py --self-test   # 正例+负例全过才算可用
 ```
-inspect/audit/validate are stdlib-only; build/restyle use python-pptx
-(declared fallback if unavailable). See SKILL.md for the full contract.
+可选精修：改 output/spec_used.json 后加 `--spec` 重跑。
+单步工具仍可用：inspect_template.py / audit_pptx.py / validate_output.py
+（全部 stdlib，入口永不抛 traceback）。见 SKILL.md 全契约。
