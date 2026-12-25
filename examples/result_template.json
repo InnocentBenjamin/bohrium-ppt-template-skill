@@ -1,13 +1,43 @@
 {
   "case_id": "<copy from case.json>",
-  "status": "ok | partial | failed (from validate_output.py)",
+  "status": "ok | partial | failed (mechanical, from pipeline/validate)",
   "pptx": "deck.pptx",
   "summary": "<one-paragraph: template applied, slide count, style system>",
-  "style_applied": {"title_font": "", "body_font": "", "colors": {},
-                    "footer": "", "page_numbers": true, "slide_size_in": []},
-  "adaptation": [{"slide": 1, "layout": "title", "events": []}],
-  "audit": {"errors": [], "warnings": [], "fonts_seen": {}},
-  "evidence": ["inspect.json", "deck.pptx.adapt.json", "audit.json"],
+  "style_applied": {
+    "title_font": "",
+    "body_font": "",
+    "colors": {},
+    "footer": "",
+    "page_numbers": true,
+    "slide_size_in": []
+  },
+  "adaptation": [
+    {
+      "slide": 1,
+      "layout": "title",
+      "events": []
+    }
+  ],
+  "audit": {
+    "errors": [],
+    "warnings": [],
+    "fonts_seen": {}
+  },
+  "evidence": [
+    "inspect.json",
+    "deck.pptx.adapt.json",
+    "audit.json"
+  ],
   "limits": [],
-  "uncertainty": "<unknown contract fields / missing material, or none>"
+  "uncertainty": "<unknown contract fields / missing material, or none>",
+  "engine": "stdlib_ooxml",
+  "slide_count": 0,
+  "files": [
+    "deck.pptx",
+    "result.json",
+    "adaptation_report.md",
+    "audit.json",
+    "inspect.json",
+    "spec_used.json"
+  ]
 }
