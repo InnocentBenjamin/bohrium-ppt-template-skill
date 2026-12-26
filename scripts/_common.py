@@ -33,6 +33,14 @@ def parse_xml(zf, name):
     return ET.fromstring(zf.read(name))
 
 def shape_text(sp):
+    # Paragraph boundaries are content structure: joining runs with ""
+    # glued a body shape's bullets (and table cells) into one unreadable
+    # string when a deck was rebuilt onto a template. Keep "\n" between
+    # paragraphs so callers can split bullets/cells back apart.
+    paras = ["".join(t.text or "" for t in p.iter(f"{{{NS['a']}}}t"))
+             for p in sp.iter(f"{{{NS['a']}}}p")]
+    if paras:
+        return "\n".join(paras)
     return "".join(t.text or "" for t in sp.iter(f"{{{NS['a']}}}t"))
 
 def iter_shapes(root):

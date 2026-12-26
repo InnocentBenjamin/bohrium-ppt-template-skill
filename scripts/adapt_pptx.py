@@ -575,9 +575,13 @@ def extract_deck_spec(deck_path):
             bullets = []
             for b in body:
                 bullets += [ln.strip() for ln in b.split("\n") if ln.strip()]
-            if i == 1 and not bullets:
-                slides.append({"layout": "title", "title": title or "学术汇报",
-                               "subtitle": ""})
+            if i == 1 and (not bullets or (title and len(bullets) <= 2 and
+                    all(len(b) <= 60 for b in bullets))):
+                # opening slide: short body lines are the subtitle
+                # (author/affiliation/date), not content bullets
+                slides.append({"layout": "title",
+                               "title": title or "学术汇报",
+                               "subtitle": "  ".join(bullets)})
             else:
                 slides.append({"layout": "title_content",
                                "title": title or f"第 {i} 页", "bullets": bullets})
@@ -756,7 +760,29 @@ def parse_markdown(text, source="task.md"):
                     cur.setdefault("bullets", []).append(sent.strip())
     slides = [s for s in slides
               if s.get("bullets") or s.get("table") or s.get("title")]
-    return title, subtitle, slides, images
+    return title, subtitle, _drop_instruction_slides(slides), images
+
+def _drop_instruction_slides(slides):
+    """Instruction sections （任务要求/输入文件/输出要求/评分标准…) are
+    directives to the agent, not presentation content: the pipeline used
+    to turn them into slides, padding the deck with instruction pages.
+    Drop them ONLY when real content slides remain in the same set — if
+    everything extracted sits under such headings, keep it rather than
+    delivering an empty deck. Applied per file in parse_markdown and
+    again on the merged task+materials set in assemble_spec (task.md is
+    often instructions-only while the content lives in materials)."""
+    real = [s for s in slides
+            if not _INSTRUCTION_HEADING.match(s.get("title", ""))]
+    if real and any(s.get("bullets") or s.get("table") for s in real):
+        return real
+    return slides
+
+_INSTRUCTION_HEADING = re.compile(
+    r"^[\s\d一二三四五六七八九十、.．)）】\]]*"
+    r"(任务要求|任务说明|任务描述|输入文件|输入说明|输出要求|输出格式|输出契约|"
+    r"交付要求|交付约束|交付物|评分标准|评分规则|评测标准|评价标准|"
+    r"格式要求|模板要求|版式要求|使用说明|操作说明|验收标准|完成标准)"
+    r"[\s:：】\]]*([（(].*[)）])?$")
 
 def parse_constraints(text):
     """Academic format constraints mentioned in task text."""
@@ -927,12 +953,20 @@ def assemble_spec(found, task_text, inspect_info, limits, spec_override=None):
         spec["style"] = merged
         return spec, "spec_override"
     title, subtitle, slides, md_images = parse_markdown(task_text)
+    # task.md with no real content slide is instructions-only: its H1 is
+    # the task name, not the talk title — adopt the materials' title.
+    task_has_content = any(
+        not _INSTRUCTION_HEADING.match(s.get("title", ""))
+        and (s.get("bullets") or s.get("table")) for s in slides)
     # materials: md/txt/docx/csv append content slides
     for mat in found["materials"]:
         try:
             low = mat.lower()
             if low.endswith((".md", ".txt")):
-                t2, _, s2, _ = parse_markdown(read_text_tolerant(mat))
+                t2, sub2, s2, _ = parse_markdown(read_text_tolerant(mat))
+                if not task_has_content and t2 and t2 != title:
+                    title, subtitle = t2, sub2 or subtitle
+                    task_has_content = True
                 if s2:
                     slides += s2
                 elif t2:
@@ -986,6 +1020,7 @@ def assemble_spec(found, task_text, inspect_info, limits, spec_override=None):
                            "title": os.path.splitext(os.path.basename(p))[0],
                            "image": p})
             attached += 1
+    slides = _drop_instruction_slides(slides)
     slides = split_long_slides(slides)
     if not title:
         title = "学术汇报"
@@ -1082,6 +1117,11 @@ def run_pipeline(inp, out_dir, spec_override=None):
     elif deck and not template and not spec_path and \
             not found["materials"]:
         mode = "restyle"
+    if mode == "restyle" or spec_src == "deck_content_onto_template":
+        # content comes from the deck itself; assemble_spec's "no title /
+        # no body in task" limits are false here and forced partial
+        limits = [x for x in limits if not x.startswith(
+            ("no title found", "no extractable body"))]
     dump_json(spec, os.path.join(out_dir, "spec_used.json"))
     out_pptx = os.path.join(out_dir, "deck.pptx")
     log = None
@@ -1221,6 +1261,15 @@ def self_test():
         "# 标题\n## 结论\n- 结论一\n- 统一页脚和页码格式\n统一页眉页脚\n")
     assert _slides[0]["bullets"] == ["结论一"], _slides
     print("PASS footer: generic mention rejected, literal footer kept")
+    # instruction sections are directives, not slides (guard: keep if all)
+    _t, _s, _slides, _i = parse_markdown(
+        "# 汇报\n## 任务要求\n- 套用模板\n## 输入文件\n- template.pptx\n"
+        "## 输出要求\n- deck.pptx\n## 研究背景\n- 背景要点\n## 结论\n- 结论一\n")
+    assert [s["title"] for s in _slides] == ["研究背景", "结论"], _slides
+    _t, _s, _slides, _i = parse_markdown(
+        "# 汇报\n## 任务要求\n- 唯一内容要点\n")
+    assert _slides and _slides[0]["bullets"] == ["唯一内容要点"], _slides
+    print("PASS extraction: instruction sections dropped, content kept")
     fields = ["case_id", "status", "summary", "pptx", "slide_count",
               "style_applied", "audit", "limits", "files", "custom_field_xyz"]
     case = {"case_id": "selftest-1",
@@ -1266,6 +1315,10 @@ def self_test():
         _check_result(out2, fields)
         from audit_pptx import audit as _audit
         assert _audit(os.path.join(out2, "deck.pptx"))["slides"] == 2
+        # paragraph boundaries survive extraction (no glued bullets)
+        _ds = extract_deck_spec(os.path.join(inp2, "汇报原稿.pptx"))
+        assert _ds[0]["layout"] == "title", _ds
+        assert _ds[1]["bullets"] == ["旧要点 A", "旧要点 B"], _ds
         print("PASS deck+template -> rebuilt onto template")
         # 3) restyle single deck
         inp3, out3 = os.path.join(d, "in3"), os.path.join(d, "out3")

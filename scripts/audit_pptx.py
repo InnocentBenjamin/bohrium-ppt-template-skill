@@ -44,7 +44,12 @@ def audit(path, spec=None):
                 for pat in placeholder_residue(text):
                     issues.append(f"placeholder residue /{pat}/ in {text[:40]!r}")
                 sizes = [s for _, s, _ in run_fonts_sizes(sp) if s]
-                ratio = est_text_overflow(text, box, max(sizes) if sizes else None)
+                # graphicFrame = table: cells sit side by side, so the
+                # linear lines-vs-box estimate is meaningless there (it
+                # false-flagged every native table once shape_text kept
+                # paragraph breaks). Bounds check below still applies.
+                ratio = 0.0 if kind == "frame" else est_text_overflow(
+                    text, box, max(sizes) if sizes else None)
                 if ratio > 1.15:
                     issues.append(f"likely text overflow ratio={ratio:.2f} text={text[:40]!r}")
                 elif ratio > 1.0:
