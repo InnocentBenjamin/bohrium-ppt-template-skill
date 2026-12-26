@@ -675,6 +675,17 @@ def _strip_md(text):
     text = re.sub(r"(\*\*|__|\*|_|`)", "", text)
     return text.strip()
 
+def _is_format_instruction(txt):
+    """Format directive (统一页脚和页码格式 etc.), not slide content."""
+    if re.match(r"(页脚|footer|字体|字号|页码|版式|模板|比例|尺寸)\s*[:：]",
+                txt, re.I):
+        return True
+    return (len(txt) <= 40
+            and re.match(r"(请|统一|规范|调整|设置|添加|保留|沿用|确保|保持|"
+                         r"页脚|页眉|页码|每页|全稿|全文|所有页|各页)", txt)
+            and re.search(r"(页脚|页眉|页码)", txt)
+            and re.search(r"(统一|一致|居中|添加|保留|沿用|不要|无需)", txt))
+
 def parse_markdown(text, source="task.md"):
     """Markdown -> (title, subtitle, slides, images, constraints)."""
     title, subtitle, slides, images = "", "", [], []
@@ -722,6 +733,8 @@ def parse_markdown(text, source="task.md"):
         item = re.match(r"^(\s*)(?:[-*+]|\d+[.)、])\s+(.*)$", raw)
         if item:
             txt = _strip_md(item.group(2))
+            if txt and _is_format_instruction(txt):
+                continue
             if txt:
                 if cur is None:
                     cur = {"layout": "title_content", "title": title or "内容要点",
@@ -733,7 +746,7 @@ def parse_markdown(text, source="task.md"):
         txt = _strip_md(raw)
         if not txt or txt.startswith(("http://", "https://")):
             continue
-        if re.match(r"(页脚|footer|字体|字号|页码|版式|模板|比例|尺寸)\s*[:：]", txt, re.I):
+        if _is_format_instruction(txt):
             continue  # format constraint, not slide content
         if cur is None and title and not subtitle and len(txt) < 120:
             subtitle = txt; continue
@@ -748,9 +761,38 @@ def parse_markdown(text, source="task.md"):
 def parse_constraints(text):
     """Academic format constraints mentioned in task text."""
     c = {}
-    m = re.search(r"(?:页脚|footer)\s*[:：]?\s*[「\"']?([^\n\"'」]{2,60})", text, re.I)
-    if m:
-        c["footer"] = m.group(1).strip()
+    # Footer text ONLY on explicit assignment (colon / set-verb / quoted
+    # literal). A generic mention (统一页脚和页码格式 / 页脚格式与模板一致)
+    # is a formatting instruction, not footer text: the old optional-colon
+    # regex captured 和页码格式 and printed it on every content slide.
+    # Prefer missing a footer (template default / agent review fills it)
+    # over printing instruction fragments deck-wide.
+    _generic = (r"(统一|一致|相同|同模板|与模板|按模板|沿用|保留|模板|格式|"
+                r"页码|页眉|字体|字号|版式|每页|底部|下方|右下|左下|居中|"
+                r"无|不要|无需|不设|留空|为空|请|需要|要求|应|须|必须|保持|"
+                r"确保|none\b|n/a|null)")
+    _label = r"(?:页脚|footer)(?:文字|内容|文本|文案|\s*text)?(?:\*\*)?\s*"
+    footer = None
+    for m in re.finditer(_label + r"(?:[:：=]|设为|设置为|写为|改为|显示为|"
+                         r"为|是)?\s*[「『“\"'【]([^」』”\"'】\n]{1,60})"
+                         r"[」』”\"'】]", text, re.I):
+        cand = m.group(1).strip()
+        if re.search(r"(不要|不写|别写|无需|禁止)\s*$",
+                     text[max(0, m.start() - 8):m.start()]):
+            continue
+        if cand and not re.match(_generic, cand, re.I):
+            footer = cand; break
+    if footer is None:
+        for m in re.finditer(_label + r"(?:[:：=]|设为|设置为|写为|改为|"
+                             r"显示为|为|是)\s*([^\n。；;，,]{2,60})",
+                             text, re.I):
+            cand = m.group(1).strip().strip("「」『』“”\"'【】* ")
+            if re.match(_generic, cand, re.I) or re.search(
+                    r"(格式统一|统一格式|页码格式|与模板一致)", cand):
+                continue
+            footer = cand; break
+    if footer:
+        c["footer"] = footer
     for font in ("Microsoft YaHei", "微软雅黑", "SimSun", "宋体", "SimHei", "黑体",
                  "KaiTi", "楷体", "FangSong", "仿宋", "Arial", "Calibri",
                  "Times New Roman", "Source Han Sans", "思源黑体", "Noto Sans"):
@@ -1165,6 +1207,20 @@ def _check_result(out_dir, fields, expect_status=None):
     return r
 
 def self_test():
+    # footer: generic format mentions must not become literal footer text
+    for txt in ("统一页脚和页码格式", "统一页眉页脚，页码格式一致",
+                "页脚格式与模板一致", "统一页眉页脚", "每页加页脚",
+                "页脚：统一格式", "页脚：与模板一致", "不要页脚"):
+        assert "footer" not in parse_constraints(txt), (txt, parse_constraints(txt))
+    assert parse_constraints(
+        "统一页脚和页码格式，页脚：北京化工大学")["footer"] == "北京化工大学"
+    assert parse_constraints(
+        "页脚文字为「催化课题组」")["footer"] == "催化课题组"
+    assert parse_constraints("footer: BUCT Lab")["footer"] == "BUCT Lab"
+    _t, _s, _slides, _i = parse_markdown(
+        "# 标题\n## 结论\n- 结论一\n- 统一页脚和页码格式\n统一页眉页脚\n")
+    assert _slides[0]["bullets"] == ["结论一"], _slides
+    print("PASS footer: generic mention rejected, literal footer kept")
     fields = ["case_id", "status", "summary", "pptx", "slide_count",
               "style_applied", "audit", "limits", "files", "custom_field_xyz"]
     case = {"case_id": "selftest-1",
