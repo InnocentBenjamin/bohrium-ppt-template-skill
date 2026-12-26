@@ -54,11 +54,23 @@ def _rpr(font, size_pt, color, bold=False):
              f'<a:cs typeface="{xesc(font)}"/>' if font else "")
     return f'<a:rPr lang="zh-CN"{sz}{b} dirty="0">{fill}{fonts}</a:rPr>'
 
-def _para(text, font, size, color, bold=False, level=0, align=None, space_after=6):
+def _para(text, font, size, color, bold=False, level=0, align=None, space_after=6,
+          bullet=False):
     algn = f' algn="{align}"' if align else ""
+    # spcPts unit is 1/100 pt. Bullets need explicit buChar+indent: the
+    # generated shape's empty lstStyle inherits no bullet from most layouts,
+    # so without this body text renders as a plain unindented block.
+    bu = ""
+    if bullet:
+        marl = 228600 * (level + 1)
+        char = ("•", "–", "·")[min(level, 2)]
+        algn += f' marL="{marl}" indent="-228600"'
+        bu = (f'<a:buFont typeface="Arial" pitchFamily="34" charset="0"/>'
+              f'<a:buChar char="{char}"/>')
     return (f'<a:p><a:pPr lvl="{level}"{algn}>'
             f'<a:lnSpc><a:spcPct val="110000"/></a:lnSpc>'
-            f'<a:spcAft><a:spcPts val="{space_after}"/></a:spcAft></a:pPr>'
+            f'<a:spcAft><a:spcPts val="{int(space_after * 100)}"/></a:spcAft>'
+            f'{bu}</a:pPr>'
             f'<a:r>{_rpr(font, size, color, bold)}<a:t>{xesc(_clean(text))}</a:t></a:r>'
             f'<a:endParaRPr lang="zh-CN"/></a:p>')
 
@@ -130,7 +142,8 @@ def _bullets(add, lines, box, style, bf, bc, min_pt, idx=1):
     text_all = "\n".join(t for _, t in parsed)
     size, shrunk = _fit(text_all, box, style.get("body_size", 18), min_pt)
     events = [f"body font shrunk to {size:g}pt"] if shrunk else []
-    paras = [_para(t, bf, max(min_pt, size - 2 * lv), bc, level=lv)
+    paras = [_para(t, bf, max(min_pt, size - 2 * lv), bc, level=lv,
+                   space_after=4, bullet=True)
              for lv, t in parsed if t.strip()]
     if paras:
         add("Content", box, paras, "body", idx)
